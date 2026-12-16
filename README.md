@@ -14,7 +14,7 @@ that search end to end on public data and a CPU-only laptop, and measures every 
 | Milestone | Status |
 |---|---|
 | M1 Person detection + tracking on MOT17 | ✅ IDF1 57.7% with a COCO-only YOLO11n at 1280 px, 345 ms/frame on a laptop CPU |
-| M2 Re-ID model on Market-1501 | planned |
+| M2 Re-ID model on Market-1501 | ⏳ training code ready, runs on Kaggle |
 | M3 Re-ID inside the tracker | planned |
 | M4 Natural-language search over tracks | planned |
 | M5 Search app, CPU latency, demo | planned |
