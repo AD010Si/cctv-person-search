@@ -1,0 +1,11 @@
+numpy
+scipy
+opencv-python-headless
+ultralytics
+remotezip
+huggingface_hub
+pytest
+torch
+torchvision
+pillow
+transformers
