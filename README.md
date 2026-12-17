@@ -16,7 +16,7 @@ that search end to end on public data and a CPU-only laptop, and measures every 
 | M1 Person detection + tracking on MOT17 | ✅ IDF1 57.7% with a COCO-only YOLO11n at 1280 px, 345 ms/frame on a laptop CPU |
 | M2 Re-ID model on Market-1501 | ✅ ResNet50 94.6% rank-1 / 86.4% mAP; MobileNetV3 92.1% / 79.6% at 14 ms per crop on CPU |
 | M3 Re-ID inside the tracker | ✅ ID switches −27% (154 → 113), IDF1 +1.2 with YOLO11n; +162 ms/frame on CPU |
-| M4 Natural-language search over tracks | planned |
+| M4 Natural-language search over tracks | ⏳ code ready; image-text features run on Kaggle |
 | M5 Search app, CPU latency, demo | planned |
 
 ## M1: detect and track people (MOT17)
