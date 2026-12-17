@@ -1,0 +1,33 @@
+{
+ "arch": "mobilenetv3",
+ "before": {
+  "rank1": 0.1049970255800119,
+  "rank5": 0.21802498512790006,
+  "rank10": 0.2819750148720999,
+  "mAP": 0.03174506129736887,
+  "queries": 3362
+ },
+ "final": {
+  "rank1": 0.9208804283164783,
+  "rank5": 0.9765020820939917,
+  "rank10": 0.9848304580606781,
+  "mAP": 0.7957535867216964
+ },
+ "best_epoch": 120,
+ "epochs": 120,
+ "minutes": 46.42466750542323,
+ "params_M": 3.694832,
+ "args": {
+  "data": "/tmp/market/Market-1501-v15.09.15",
+  "arch": "mobilenetv3",
+  "epochs": 120,
+  "lr": 0.00035,
+  "steps": "40,70",
+  "p": 16,
+  "k": 4,
+  "eval_every": 20,
+  "device": "cuda:1",
+  "workers": 2,
+  "out": "runs"
+ }
+}

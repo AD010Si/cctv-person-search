@@ -2,13 +2,15 @@
 
 File names: 0002_c1s1_000451_03.jpg = person 0002, camera 1, sequence 1, frame 451, box 3.
 Person -1 = junk box (ignored in evaluation), 0000 = distractor (kept in the gallery as a non-match).
+A few official test files carry a doubled extension (*.jpg.jpg); they are real images and must be counted, or the
+query/gallery sets come out 6/16 short of the standard 3,368/15,913.
 Split: 751 people for training (12,936 boxes), 750 others for testing (3,368 queries, 19,732 gallery boxes).
 """
 import os
 import re
 from dataclasses import dataclass
 
-NAME = re.compile(r"^(-?\d+)_c(\d)s(\d)_(\d+)_(\d+)\.jpg$")
+NAME = re.compile(r"^(-?\d+)_c(\d)s(\d)_(\d+)_(\d+)(?:\.jpg)+$")   # 24 test files are named *.jpg.jpg
 
 
 @dataclass(frozen=True)

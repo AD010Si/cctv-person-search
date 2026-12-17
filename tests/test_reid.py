@@ -12,6 +12,8 @@ def test_filename_parse():
     m = NAME.match("0002_c1s1_000451_03.jpg")
     assert m.group(1) == "0002" and m.group(2) == "1"
     assert NAME.match("-1_c3s2_000150_01.jpg").group(1) == "-1"
+    assert NAME.match("1488_c1s6_023021_00.jpg.jpg").group(1) == "1488"      # real files in the release
+    assert NAME.match("Thumbs.db") is None
 
 
 def test_pk_batches():

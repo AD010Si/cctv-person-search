@@ -1,6 +1,7 @@
 """M2: re-ID baselines and trained models on Market-1501, plus CPU cost per person crop.
 
     python scripts/eval_reid.py clip --data DATA          # zero-shot CLIP ViT-B/16 image embeddings (GPU recommended)
+    python scripts/eval_reid.py rescore --data DATA        # re-evaluate trained checkpoints + ImageNet baselines locally
     python scripts/eval_reid.py cpu-speed                  # ms per crop on this CPU for each architecture
     python scripts/eval_reid.py report                     # runs/*/results.json + baselines -> docs/results/reid_m2.md
 """
@@ -41,7 +42,31 @@ def clip_baseline(data, device, model_name="openai/clip-vit-base-patch16"):
                  [i.cam for i in query], [i.cam for i in gallery])
     os.makedirs(os.path.join(ROOT, "runs"), exist_ok=True)
     json.dump(dict(model=model_name, **r), open(os.path.join(ROOT, "runs", "clip_baseline.json"), "w"), indent=1)
+    json.dump(dict(model=model_name, **r), open(os.path.join(ROOT, "docs", "results", "m2", "clip_baseline.json"), "w"), indent=1)
     print(r)
+
+
+def rescore(data, device):
+    """Evaluate the Kaggle checkpoints (fp16 weights, run in fp32) and the untrained ImageNet models on this machine.
+    Written to docs/results/m2/<arch>.rescored.json; report() prefers these over the Kaggle numbers."""
+    import train_reid
+    from embed_dets import load_model
+
+    from personsearch.reid import market
+    from personsearch.reid.model import ReIDNet
+    _, query, gallery = market.load(data)
+    print(f"query {len(query)}, gallery {len(gallery)}", flush=True)
+    torch.set_num_threads(os.cpu_count())
+    dev = torch.device(device)
+    out_dir = os.path.join(ROOT, "docs", "results", "m2")
+    os.makedirs(out_dir, exist_ok=True)
+    for arch in ("mobilenetv3", "resnet50"):
+        r = dict(arch=arch, n_query=len(query), n_gallery=len(gallery))
+        r["final"] = train_reid.test(load_model(arch).to(dev), query, gallery, dev)
+        print(arch, "trained", r["final"], flush=True)
+        r["before"] = train_reid.test(ReIDNet(arch, 751).to(dev).eval(), query, gallery, dev)
+        print(arch, "ImageNet only", r["before"], flush=True)
+        json.dump(r, open(os.path.join(out_dir, f"{arch}.rescored.json"), "w"), indent=1)
 
 
 def cpu_speed(batch=16, reps=10):
@@ -67,10 +92,15 @@ def report():
     speed = json.load(open(os.path.join(ROOT, "outputs", "reid_cpu_speed.json")))
     rows = []
     for f in sorted(glob.glob(os.path.join(ROOT, "runs", "reid_*", "results.json"))):
-        rows.append(json.load(open(f)))
+        r = json.load(open(f))
+        fix = os.path.join(ROOT, "docs", "results", "m2", f"{r['arch']}.rescored.json")
+        if os.path.exists(fix):                       # exact-protocol numbers from rescore()
+            r.update({k: v for k, v in json.load(open(fix)).items() if k in ("before", "final")})
+        rows.append(r)
     clip = json.load(open(os.path.join(ROOT, "runs", "clip_baseline.json")))
     L = ["# M2: person re-identification on Market-1501", "",
-         "Standard protocol: 3,368 queries against 19,732 gallery boxes of 750 people never seen in training; "
+         "Standard protocol: 3,368 queries against 15,913 gallery boxes (19,732 minus 3,819 junk boxes) of 750 people "
+         "never seen in training, plus distractors; "
          "gallery boxes of the same person from the same camera are excluded. Features are L2-normalised, "
          "ranked by cosine; trained models average the image and its mirror.", "",
          "| model | training | rank-1 | rank-5 | mAP | params | CPU ms / crop |", "|---|---|---:|---:|---:|---:|---:|"]
@@ -90,12 +120,14 @@ def report():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["clip", "cpu-speed", "report"])
+    ap.add_argument("cmd", choices=["clip", "rescore", "cpu-speed", "report"])
     ap.add_argument("--data")
     ap.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
     a = ap.parse_args()
     if a.cmd == "clip":
         clip_baseline(a.data, a.device)
+    elif a.cmd == "rescore":
+        rescore(a.data, a.device)
     elif a.cmd == "cpu-speed":
         cpu_speed()
     else:
