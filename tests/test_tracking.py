@@ -129,3 +129,42 @@ def test_cmc_helps_on_jumpy_synthetic_scene():
     plain = evaluate(gt, run_tracker(ByteTrack(), dets, 150)[:, :6])
     cmc = evaluate(gt, run_tracker(ByteTrack(), dets, 150, warps)[:, :6])
     assert cmc["IDF1"] > plain["IDF1"] and cmc["IDSW"] < plain["IDSW"]
+
+
+# --- appearance (M3) ---------------------------------------------------------------------------------------------
+from personsearch.tracking import ByteTrack as _BT  # noqa: E402
+
+
+def _walk(tr, frames, x0, feat, dx=4.0, start=0):
+    ids = []
+    for k in range(frames):
+        x = x0 + dx * (start + k)
+        out = tr.update(np.array([[x, 100, x + 40, 200, 0.9, 0]]), feats=np.array([feat]))
+        ids.append(int(out[0, 0]) if len(out) else None)
+    return ids
+
+
+def test_reattach_returns_old_id_after_occlusion_only_for_same_look():
+    a, b = np.array([1.0, 0, 0, 0]), np.array([0, 1.0, 0, 0])
+    for feat, same in ((a, True), (b, False)):
+        tr = _BT(track_buffer=60, reattach_thresh=0.1, reattach_radius=3.0)
+        first = _walk(tr, 10, 0, a)[-1]
+        for _ in range(25):                                    # hidden for 25 frames, Kalman drifts on
+            tr.update(np.zeros((0, 6)), feats=np.zeros((0, 4)))
+        # reappears having stopped behind the occluder: far from the prediction, near the last sighting
+        out = tr.update(np.array([[60, 100, 100, 200, 0.9, 0]]), feats=np.array([feat]))
+        out = tr.update(np.array([[62, 100, 102, 200, 0.9, 0]]), feats=np.array([feat]))
+        assert (int(out[0, 0]) == first) == same
+
+
+def test_appearance_cost_picks_the_right_box_when_iou_is_ambiguous():
+    a, b = np.array([1.0, 0, 0, 0]), np.array([0, 1.0, 0, 0])
+    tr = _BT(appearance_thresh=0.25)
+    for k in range(5):
+        out = tr.update(np.array([[100, 100, 140, 200, 0.9, 0], [300, 100, 340, 200, 0.9, 0]]), feats=np.array([a, b]))
+    ids = {int(r[0]): r[1] for r in out}
+    id_a = [i for i, x in ids.items() if x < 200][0]
+    # both people now stand at nearly the same spot (equal IoU with the old box of A); appearance decides
+    out = tr.update(np.array([[112, 100, 152, 200, 0.9, 0], [88, 100, 128, 200, 0.9, 0]]), feats=np.array([b, a]))
+    got = {int(r[0]): r[1] for r in out}
+    assert got[id_a] < 100                                     # A took the box that looks like A (x1 = 88)

@@ -54,6 +54,8 @@ class Track:
         self.hit_streak = 1       # consecutive matched frames
         self.time_since_update = 0
         self.start_frame = self.last_frame = frame
+        self.last_box = np.asarray(det[:4], float)   # last matched box (the Kalman box drifts while lost)
+        self.feat = None                             # appearance: running mean of re-ID embeddings
 
     @property
     def xyxy(self):
@@ -82,6 +84,15 @@ class Track:
         self.hit_streak += 1
         self.time_since_update = 0
         self.last_frame = frame
+        self.last_box = np.asarray(det[:4], float)
+
+    def update_feat(self, f, momentum=0.9):
+        """Exponential moving average of L2-normalised embeddings (one bad crop barely moves it)."""
+        if f is None or not np.isfinite(f[0]):
+            return
+        f = f / np.linalg.norm(f)
+        self.feat = f if self.feat is None else momentum * self.feat + (1 - momentum) * f
+        self.feat = self.feat / np.linalg.norm(self.feat)
 
 
 def as_detections(dets):
