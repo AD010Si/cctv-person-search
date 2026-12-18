@@ -30,7 +30,10 @@ ATTRS = os.path.join(ROOT, "data", "market", "attributes", "market_attribute.mat
 
 def norm(x):
     x = np.asarray(x, np.float32)
-    return x / np.linalg.norm(x, axis=1, keepdims=True)
+    lengths = np.linalg.norm(x, axis=1, keepdims=True)
+    if not np.isfinite(lengths).all() or (lengths == 0).any():
+        raise ValueError("Invalid feature vector in input or pooled tracks")
+    return x / lengths
 
 
 def ranking_metrics(scores, rel, k=10):
@@ -45,8 +48,9 @@ def ranking_metrics(scores, rel, k=10):
 def evaluate(score_fn, qs, people, pids):
     """score_fn(query) -> (G,) scores. Returns per-family and overall means of AP, P@10, hit@10."""
     per = []
+    unique, inverse = np.unique(pids, return_inverse=True)
     for fam, q in qs:
-        rel = np.array([queries.relevant(people[p], q) for p in pids])
+        rel = np.array([queries.relevant(people[p], q) for p in unique])[inverse]
         ap, p10, h10 = ranking_metrics(score_fn(q), rel)
         per.append(dict(family=fam, AP=ap, P10=p10, hit10=h10, prevalence=float(rel.mean())))
     fams = sorted({p["family"] for p in per}, key=lambda f: [p["family"] for p in per].index(f))
@@ -72,6 +76,7 @@ def atom_labels(people, pids, atoms):
 
 
 def train_heads(x, y, epochs=300, wd=1e-3):
+    torch.manual_seed(0)
     x, y = torch.tensor(x), torch.tensor(y)
     lin = nn.Linear(x.shape[1], y.shape[1])
     pos = y.mean(0).clamp(1e-3, 1 - 1e-3)
@@ -120,7 +125,7 @@ def train_adapter(img, img_pids, caps, cap_feat, people, epochs=30, bs=512, n_ca
             i = perm[b:b + bs]
             c = torch.tensor(rng.choice(len(t), n_cap, replace=False))
             logits = model(x[i]) @ t[c].T * model.scale.exp() + model.bias
-            loss = F.binary_cross_entropy_with_logits(logits, R[ip[i]][:, c], reduction="sum") / len(i)
+            loss = F.binary_cross_entropy_with_logits(logits, R[ip[i, None], c], reduction="sum") / len(i)
             opt.zero_grad()
             loss.backward()
             opt.step()
@@ -134,6 +139,9 @@ def run_model(name, people, qs):
     text = dict(zip(tz["texts"].tolist(), norm(tz["feats"])))
     xtr, xte = norm(tr["feats"]), norm(te["feats"])
     pids, cams = te["pids"], te["cams"]
+    for split, data in (("train", tr), ("test", te)):
+        if set(data["pids"]) != set(people[split]):
+            raise ValueError(f"{name} has incomplete {split} identity coverage")
     tfe, tpid = tracks(xte, pids, cams)
     res = {}
 
@@ -163,6 +171,8 @@ def run_model(name, people, qs):
     caps = queries.train_captions(people["train"])
     cap_feat = np.stack([text[c] for _, _, c in caps])
     ad = train_adapter(xtr, tr["pids"], caps, cap_feat, people["train"])
+    torch.save(ad.state_dict(), os.path.join(d, "adapter.pt"))
+    torch.save(heads.state_dict(), os.path.join(d, "heads.pt"))
     with torch.no_grad():
         ate = ad(torch.tensor(xte)).numpy()
         atr = ad(torch.tensor(tfe)).numpy()
@@ -185,7 +195,9 @@ def main():
             c = r["crops"]["all"]
             print(f"{m} | {meth} | mAP {c['AP']:.3f} P@10 {c['P10']:.3f} hit@10 {c['hit10']:.3f}", flush=True)
     os.makedirs(os.path.join(ROOT, "docs", "results"), exist_ok=True)
-    json.dump(dict(n_queries=len(qs), results=allres), open(os.path.join(ROOT, "docs", "results", "text_search_m4.json"), "w"), indent=1)
+    with open(os.path.join(ROOT, "docs", "results", "text_search_m4.json"), "w") as out:
+        json.dump(dict(n_queries=len(qs), results=allres), out, indent=1, allow_nan=False)
+        out.write("\n")
     write_report(allres, qs)
 
 
@@ -193,11 +205,14 @@ def write_report(allres, qs):
     fams = list(dict.fromkeys(f for f, _ in qs))
     any_r = next(iter(next(iter(allres.values())).values()))["crops"]
     L = ["# M4: natural-language person search (Market-1501 attributes)", "",
-         f"{len(qs)} queries over the crops of 750 test people (never used for training); a crop is relevant when its "
-         "person has every attribute in the query. Mean over queries. *Random* = share of relevant crops (the AP a "
-         "random ranking gets).", "",
-         "| model | method | mAP | P@10 | hit@10 | mAP, tracks |", "|---|---|---:|---:|---:|---:|",
-         f"| – | random | {any_r['all']['prevalence']:.3f} | {any_r['all']['prevalence']:.3f} | – | – |"]
+         f"{len(qs)} generated queries over 750 held-out Market-1501 identities. A crop is relevant if its "
+         "identity has all requested attributes. Results are macro averages across queries.", "",
+         "Proxy tracks pool normalized features per identity and camera. These groups use ground-truth labels. "
+         "P@10 is the fraction of relevant crops in the first ten. Hit@10 counts queries with at least one such crop.", "",
+         "The adapter trains on phrasing B. The primary text results use phrasing A. Attribute heads receive "
+         "structured constraints directly. The center-crop comparison uses CLIP B/16 only.", "",
+         "| model | method | mAP | P@10 | hit@10 | mAP, proxy tracks |", "|---|---|---:|---:|---:|---:|",
+         f"| – | random expectation | – | {any_r['all']['prevalence']:.3f} | – | – |"]
     for m, res in allres.items():
         for meth, r in res.items():
             c = r["crops"]["all"]
@@ -207,7 +222,7 @@ def write_report(allres, qs):
     L += ["", "mAP per query family (crops):", "",
           "| model | method | " + " | ".join(f"{f} ({sum(1 for g, _ in qs if g == f)})" for f in fams) + " |",
           "|---|---|" + "---:|" * len(fams),
-          "| – | random | " + " | ".join(f"{any_r[f]['prevalence']:.3f}" for f in fams) + " |"]
+          "| – | relevant fraction | " + " | ".join(f"{any_r[f]['prevalence']:.3f}" for f in fams) + " |"]
     for m, res in allres.items():
         for meth in ("zero-shot", "attribute heads (structured query)", "adapter (text query)"):
             c = res[meth]["crops"]

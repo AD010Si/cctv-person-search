@@ -50,3 +50,26 @@ def test_ranking_metrics():
     spec.loader.exec_module(ets)
     ap, p10, h10 = ets.ranking_metrics(np.array([0.9, 0.8, 0.1]), np.array([False, True, True]))
     assert abs(ap - (1 / 2 + 2 / 3) / 2) < 1e-9 and h10 == 1.0
+
+
+def test_evaluate_preserves_repeated_identity_weights(monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from eval_text_search import evaluate
+
+    people = {1: person(), 2: person(pid=2, up=frozenset({"blue"}))}
+    qs = [("color", (("up", "red"),))]
+    result = evaluate(lambda q: np.array([1., 3., 2.]), qs, people, np.array([2, 1, 1]))
+    assert result["all"]["AP"] == 1
+    assert result["color"]["prevalence"] == 2 / 3
+
+
+def test_proxy_tracks_pool_by_identity_and_camera(monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from eval_text_search import tracks
+
+    vectors, ids = tracks(np.array([[1., 0.], [0., 1.], [0., 1.], [1., 0.]]),
+                          np.array([1, 1, 1, 2]), np.array([2, 2, 3, 2]))
+    assert ids.tolist() == [1, 1, 2]
+    np.testing.assert_allclose(vectors, [[2**-.5, 2**-.5], [0., 1.], [1., 0.]], atol=1e-6)

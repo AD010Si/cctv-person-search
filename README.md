@@ -16,7 +16,7 @@ that search end to end on public data and a CPU-only laptop, and measures every 
 | M1 Person detection + tracking on MOT17 | ✅ IDF1 57.7% with a COCO-only YOLO11n at 1280 px, 345 ms/frame on a laptop CPU |
 | M2 Re-ID model on Market-1501 | ✅ ResNet50 94.6% rank-1 / 86.4% mAP; MobileNetV3 92.1% / 79.6% at 14 ms per crop on CPU |
 | M3 Re-ID inside the tracker | ✅ ID switches −27% (154 → 113), IDF1 +1.2 with YOLO11n; +162 ms/frame on CPU |
-| M4 Natural-language search over tracks | ⏳ code ready; image-text features run on Kaggle |
+| M4 Natural-language search over tracks | ✅ SigLIP + adapter 26.8% crop mAP, 31.9% proxy-track mAP, 88.3% crop hit@10 |
 | M5 Search app, CPU latency, demo | planned |
 
 ## M1: detect and track people (MOT17)
@@ -124,6 +124,60 @@ What this shows:
 - **Cost:** ~12 boxes per frame × 13 ms = ~160 ms per frame on CPU, about half the detector's time. The full
   YOLO11n @ 1280 + re-ID pipeline runs at ~2 fps on a laptop CPU. That is enough to index recorded video sampled at
   2 fps for search (M4–M5).
+
+## M4 — Description search
+
+The [full comparison](docs/results/text_search_m4.md) uses 196 generated descriptions across six query
+families. The gallery contains 13,115 labeled crops of 750 people, grouped into 3,354 proxy tracks by
+identity and camera. Training uses 12,936 crops of 751 separate identities. The adapter learns from
+18,024 captions in a different phrasing from the main evaluation. Each query has at least three matching
+test identities. Attribute labels describe a person across images, so an item can be hidden in a relevant crop.
+
+| Text model | Crop mAP | Proxy-track mAP | Crop precision@10 | Crop hit@10 |
+|---|---:|---:|---:|---:|
+| CLIP B/16 | 16.2% | 20.4% | 32.1% | 70.9% |
+| CLIP B/16 + adapter | 20.4% | 23.9% | 36.3% | 66.8% |
+| CLIP L/14 | 14.1% | 18.0% | 27.9% | 65.8% |
+| CLIP L/14 + adapter | 20.2% | 24.4% | 32.8% | 68.9% |
+| SigLIP B/16 | 24.5% | 30.9% | **45.6%** | 85.7% |
+| SigLIP B/16 + adapter | **26.8%** | **31.9%** | 43.9% | **88.3%** |
+
+SigLIP with the adapter returned at least one relevant crop in the first ten for 173 of 196 descriptions.
+Zero-shot SigLIP averaged more relevant crops in those ten slots. Combining both clothing colors and
+a carried item remained difficult, with 13.0% crop mAP for the SigLIP adapter. Proxy tracks use ground-truth
+grouping, so these metrics exclude tracking errors. The Kaggle run completed with a SigLIP configuration
+warning about special token IDs outside its vocabulary. All exported vectors were finite and nonzero.
+
+[Machine-readable results](docs/results/text_search_m4.json) include per-family scores, alternate wording
+and the CLIP B/16 center-crop comparison. The evaluation saves local adapter and attribute-head weights
+beside each model’s feature files under `outputs/clip/`.
+
+### Reproduce the comparison
+
+The [feature notebook](notebooks/kaggle_clip_features.ipynb) runs on two Kaggle T4 GPUs with internet enabled.
+Save a committed run and download `p5_m4_features.zip` from its output. If the browser download stalls,
+use the official [Kaggle CLI](https://github.com/Kaggle/kaggle-cli/blob/main/docs/kernels.md).
+Replace `OWNER/SLUG` with the portion of the notebook URL after `/code/`, omitting `/edit`.
+
+```bash
+uvx --with six kaggle auth login
+uvx --with six kaggle kernels output OWNER/SLUG --file-pattern '(^|/)p5_m4_features\.zip$' -p outputs/kaggle
+unzip -n outputs/kaggle/p5_m4_features.zip
+mkdir -p data/market/attributes
+curl -fL https://raw.githubusercontent.com/vana77/Market-1501_Attribute/master/market_attribute.mat -o data/market/attributes/market_attribute.mat
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=3 python scripts/eval_text_search.py --models openai__clip-vit-base-patch16 openai__clip-vit-large-patch14 google__siglip-base-patch16-224
+```
+
+The evaluation compares zero-shot text search, structured attribute filters and a trained text adapter.
+It uses known person and camera labels to group gallery crops into proxy tracks. To evaluate just the
+zero-shot B/16 model on CPU with local Market-1501 images and attributes, run `python scripts/eval_text_cpu.py`.
+That benchmark selects the middle filename per test identity, giving each person equal weight.
+
+[CPU results](docs/results/text_search_cpu.json) on 750 Market-1501 crops and 196 generated descriptions
+gave **19.4% mAP**, **24.7% precision@10** and **70.4% hit@10**. The mean share of relevant images was 5.3%.
+A single attribute yielded a hit in the first ten for 96.4% of queries. Combining top and bottom colors
+with a carried item reduced that to 49.0%. These figures measure retrieval against identity-level labels.
+They do not measure performance on noisy MOT17 tracks or the full gallery.
 
 ## Responsible use
 
