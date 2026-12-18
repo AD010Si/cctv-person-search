@@ -8,3 +8,4 @@ __pycache__/
 *.onnx
 
 /log_feat*.txt
+/defence.txt
