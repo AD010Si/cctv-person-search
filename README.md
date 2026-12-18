@@ -17,7 +17,7 @@ that search end to end on public data and a CPU-only laptop, and measures every 
 | M2 Re-ID model on Market-1501 | ✅ ResNet50 94.6% rank-1 / 86.4% mAP; MobileNetV3 92.1% / 79.6% at 14 ms per crop on CPU |
 | M3 Re-ID inside the tracker | ✅ ID switches −27% (154 → 113), IDF1 +1.2 with YOLO11n; +162 ms/frame on CPU |
 | M4 Natural-language search over tracks | ✅ SigLIP + adapter 26.8% crop mAP, 31.9% proxy-track mAP, 88.3% crop hit@10 |
-| M5 Search app, CPU latency, demo | planned |
+| M5 Search app, CPU latency, demo | ✅ 404 MOT17 tracks, 37.5 ms median text search on CPU |
 
 ## M1: detect and track people (MOT17)
 
@@ -178,6 +178,41 @@ gave **19.4% mAP**, **24.7% precision@10** and **70.4% hit@10**. The mean share 
 A single attribute yielded a hit in the first ten for 96.4% of queries. Combining top and bottom colors
 with a carried item reduced that to 49.0%. These figures measure retrieval against identity-level labels.
 They do not measure performance on noisy MOT17 tracks or the full gallery.
+
+## M5 — Local demo
+
+After generating the YOLO11n 1280 and MobileNetV3 caches in Usage, run these commands from the project root.
+The first run needs access to the CLIP ViT-B/16 weights on Hugging Face or a populated local cache.
+
+```bash
+python scripts/build_index.py
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=3 python scripts/search_app.py --benchmark
+python scripts/search_app.py
+```
+
+Open [the local app](http://127.0.0.1:8080). Try **a person in a red jacket**, choose a sequence,
+and narrow the time range in seconds from the start of that sequence. Zones divide the frame into
+left, middle and right thirds by box center. Each result shows the first matching time and a representative thumbnail
+from the middle of the track. If you ran the M4 evaluation for CLIP B/16, switch **Text model** to **CLIP + M4 adapter** to
+compare the learned ranking on the same index. The app applies the adapter to all pooled vectors at startup.
+CLIP B/16 remains the default because the adapter was trained on Market-1501 and its benefit on MOT17 is unmeasured.
+**Find similar** ranks other tracks by MobileNetV3 appearance while preserving
+the filters. **Clear** restores the gallery. Scores show cosine similarity.
+
+The builder replays M3 tracking, requires half a second of usable observations in total, and averages
+normalized CLIP embeddings from three observations per track. The ignored file `outputs/search.npz` contains
+the vectors, thumbnails and observed intervals. The server listens only on loopback. It searches the
+indexed MOT17 sequences and does not ingest live streams.
+
+On an Intel Core i3-6006U with **404 tracks** across seven sequences, 30 warm searches per mode gave
+the following timings. The timer covers encoding, ranking, filtering and result construction, excluding
+startup, offline indexing, HTTP transfer and browser rendering.
+
+| Query | Median | p95 |
+|---|---:|---:|
+| Text, “a person wearing a red jacket” | 37.47 ms | 38.98 ms |
+| Same text with the M4 adapter | 38.76 ms | 41.35 ms |
+| Find similar, index entry 0 | 0.50 ms | 0.67 ms |
 
 ## Responsible use
 

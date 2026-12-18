@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Track search · MOT17</title>
+<style>
+*{box-sizing:border-box}
+body{background:#101719;color:#edf3f2;font:16px system-ui;margin:4vh auto;max-width:1220px;padding:0 4vw}
+header,form,section{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #354246}
+small,output,label,p{color:#aac2c0;font-size:14px}
+small{letter-spacing:2px;color:#8de2c1}
+h1{font-size:clamp(30px,5vw,56px);letter-spacing:-.045em;margin:20px 0}
+input,select,button{font:inherit;border:1px solid #415256;border-radius:7px;padding:12px;background:#1b2529;color:inherit}
+button{cursor:pointer;background:#9ee9ca;color:#10241e;font-weight:650}
+button:hover{filter:brightness(1.18)}
+form{margin-top:28px}
+#q{flex:1;min-width:180px}
+section{margin:16px 0 28px}
+label{flex:1;min-width:125px}
+label>*{display:block;width:100%;margin-top:6px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:16px;margin:20px 0}
+article{background:#1b2529;border-radius:10px;overflow:hidden;font-size:14px}
+img{display:block;width:100%;height:210px;object-fit:contain;background:#253135}
+article div{padding:12px;line-height:1.8}
+article button,#clear{background:transparent;color:#9ee9ca;font-size:14px}
+article button{width:100%;padding:8px;margin-top:10px}
+</style>
+<header><h1>Track search</h1><small>MOT17 / LOCAL</small></header>
+<form id="form">
+<input id="q" name="q" aria-label="Description" placeholder="Try a person in a red jacket" maxlength="300">
+<input type="hidden" name="ref" id="ref">
+<button>Search</button><button type="reset" id="clear">Clear</button>
+<section style="width:100%">
+<label>Text model<select name="method" id="method"><option value="zero-shot">CLIP B/16</option></select></label>
+<label>Sequence<select name="camera" id="camera"><option value="">All sequences</option></select></label>
+<label>Frame zone<select name="zone"><option value="">All zones</option><option>Left</option><option>Middle</option><option>Right</option></select></label>
+<label>From (s)<input type="number" name="start" min="0" step="any" placeholder="0"></label>
+<label>Until (s)<input type="number" name="end" min="0" step="any" placeholder="End"></label>
+</section>
+</form>
+<output aria-live="polite"></output>
+<p>Times are relative to each sequence. Each thumbnail represents the whole track. Similarity scores are for review and cannot confirm identity.</p>
+<main></main>
+<script>
+const $ = s => document.querySelector(s)
+const form = $('#form'), q = $('#q'), ref = $('#ref'), grid = $('main'), statusLine = $('output')
+let request = 0, reference = ''
+async function search(){
+  const id = ++request
+  statusLine.textContent = 'Searching…'
+  grid.replaceChildren()
+  try {
+    const response = await fetch('/search?' + new URLSearchParams(new FormData(form)))
+    if (!response.ok) throw Error(await response.text())
+    const {results,ms} = await response.json()
+    if (id !== request) return
+    const mode = ref.value ? 'Similar to ' + reference : q.value.trim() ? $('#method').selectedOptions[0].text : 'Browse'
+    statusLine.textContent = mode + ' · ' + results.length + ' tracks · ' + ms + ' ms'
+    for (const r of results){
+      const card = document.createElement('article')
+      const title = r.camera + ' / #' + r.track
+      const score = ref.value || q.value.trim() ? ' · ' + r.score.toFixed(3) : ''
+      card.innerHTML = '<img loading="lazy" src="/crop/'+r.id+'" alt="Track preview"><div><b>'+title+'</b><br>'+r.time.toFixed(2)+' s · '+r.zone+score+'<button>Find similar</button></div>'
+      card.querySelector('button').onclick = () => {
+        reference = title
+        q.value = ''
+        ref.value = r.id
+        window.scrollTo(0,0)
+        search()
+      }
+      grid.append(card)
+    }
+  } catch(error){ if (id === request) statusLine.textContent = error.message }
+}
+form.onsubmit = event => { event.preventDefault(); search() }
+form.onreset = () => { ref.value = ''; setTimeout(search,0) }
+q.oninput = () => ref.value = ''
+fetch('/methods').then(r=>r.json()).then(names=>{
+  if (names.includes('adapter')) $('#method').add(new Option('CLIP + M4 adapter','adapter'))
+})
+fetch('/cameras').then(r=>r.json()).then(names=>names.forEach(n=>$('#camera').add(new Option(n,n))))
+search()
+</script>
+</html>
